@@ -1248,6 +1248,19 @@
       "disabled": "{{name}} disabled for {{agent}}",
       "notPresent": "{{name}} is not configured for {{agent}}",
       "missing": "{{name}} is not in the catalog"
+    },
+    "details": {
+      "button": "Details",
+      "open": "View details for {{name}}",
+      "summary": "Command / URL",
+      "enabledAgents": "Enabled for",
+      "noneEnabled": "Not enabled for any agent",
+      "config": "Configuration",
+      "revealSecrets": "Reveal secrets",
+      "hideSecrets": "Hide secrets",
+      "revealWarning": "Secrets are shown in plain text. Close the dialog to hide them again.",
+      "loadFailed": "Could not load the server configuration",
+      "close": "Close"
     }
   }
 }

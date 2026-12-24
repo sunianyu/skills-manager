@@ -1248,6 +1248,19 @@
       "disabled": "已为 {{agent}} 停用 {{name}}",
       "notPresent": "{{agent}} 没有配置 {{name}}",
       "missing": "目录里没有 {{name}}"
+    },
+    "details": {
+      "button": "详情",
+      "open": "查看 {{name}} 的详情",
+      "summary": "命令 / URL",
+      "enabledAgents": "已启用",
+      "noneEnabled": "没有 Agent 启用",
+      "config": "配置",
+      "revealSecrets": "显示敏感值",
+      "hideSecrets": "隐藏敏感值",
+      "revealWarning": "当前以明文显示敏感值，关闭弹层即恢复隐藏。",
+      "loadFailed": "加载服务配置失败",
+      "close": "关闭"
     }
   }
 }
