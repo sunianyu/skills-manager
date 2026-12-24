@@ -39,7 +39,7 @@ cargo test  --release --lib tool_adapters         # 14 passed
 ## 后续路线
 
 - ✅ M2：MCP 管理子系统（已完成，见下）
-- M3：套件 `children` 整体显示（库内 `ckw-design`、`patent-disclosure-skill` 已由库层面算 1 个技能，再在 UI/CLI 里列子技能）。
+- ✅ M3：套件 `children` 整体显示（已完成，见下）
 - M4：把 `aih` 的中文分类/说明导入 `tags` / `note`；项目级自动发现（扫描未登记项目）。
 - M5：可选——把 `cline`（共享 `~/.agents/skills`）在显示层改名为"共享 .agents/skills"；插件只读登记页。
 
@@ -82,3 +82,16 @@ $cli = "D:\AIwork\skills-manager-fork\src-tauri\target\release\skills-manager-cl
 - 真机实测：`claude_code` apply/remove `playwright` 后 `.claude.json` 与备份语义完全一致；`codex` apply/remove `sequential-thinking`（新建表）与开关原生 `cua_repl` 后 `config.toml` 与备份语义完全一致，重复 apply 报 `unchanged` 不再写文件。
 
 未做：GUI 页面（后续可把 `mcp status/apply` 的 payload 直接喂给 Tauri command + React 页签）；Claude 项目级 `.mcp.json`（`mcp apply --project` 未做）。
+
+### M3 — 套件整体显示（children）（2026-12-24）
+
+文件：`src-tauri/src/bin/skills-manager-cli.rs`
+
+- `SkillSummary` 新增字段 `children: Vec<String>`（`skip_serializing_if = "Vec::is_empty"`）：扫描技能目录里**嵌套的 `SKILL.md`**（任意深度，取 frontmatter `name:`，没有则用目录名），排序去重；普通技能没有该字段，输出不变。
+- `list_skills` 计算 children；`skills show` / `skills status` 因为 flatten summary 自动带上。
+- `skills list --query <词>` 现在也会匹配子技能名：搜 `design-philosophy` 命中套件 `ckw-design`，不再需要单独条目。
+- 新增单测 `bundle_children_lists_nested_skills_only`：嵌套 frontmatter 名、无 frontmatter 用目录名、忽略 README.md、普通技能为空。
+
+真机 `skills list` 结果（192 个技能里只有 2 个是套件，未拆分）：
+- `ckw-design` → children: design-philosophy, design-spatial, design-system, design-thinking, deterministic-design
+- `patent-disclosure-skill` → children: patent-application, patent-disclosure, patent-docket, patent-exam-policy, patent-oa, patent-reader, patent-search
