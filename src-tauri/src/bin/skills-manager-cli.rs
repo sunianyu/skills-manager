@@ -10,8 +10,8 @@ use app_lib::commands::{
 use app_lib::core::{
     app_state, audit_log::AuditDraft, central_repo, error::AppError, git_backup, git_fetcher,
     installer, mcp as mcp_core, merge, path_guard, repo_lock::RepoLock, scenario_service, skill_metadata,
-    skill_store::SkillStore, skillssh_api, sync_engine, sync_metadata, tool_adapters, tool_service,
-    well_known,
+    skill_store::SkillStore, skill_zh, skillssh_api, sync_engine, sync_metadata, tool_adapters,
+    tool_service, well_known,
 };
 use clap::{Args, Parser, Subcommand};
 use serde::Serialize;
@@ -844,6 +844,10 @@ struct SkillSummary {
     id: String,
     name: String,
     description: Option<String>,
+    /// Chinese description from `<library>/skill-descriptions.zh.json`, when the
+    /// cache has an entry for this skill (fork addition).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    description_zh: Option<String>,
     path: String,
     enabled: bool,
     tags: Vec<String>,
@@ -1557,6 +1561,7 @@ fn run_skills(args: SkillsArgs, store: &SkillStore, json: bool) -> anyhow::Resul
 
 fn list_skills(store: &SkillStore) -> anyhow::Result<Vec<SkillSummary>> {
     let tags_map = store.get_tags_map()?;
+    let zh_map = skill_zh::load_skill_zh(&central_repo::base_dir());
     let targets = scenario_service::deployed_records(store, store.get_all_targets()?)
         .map_err(map_app_err)?;
     let scenarios = store.get_all_scenarios()?;
@@ -1582,6 +1587,7 @@ fn list_skills(store: &SkillStore) -> anyhow::Result<Vec<SkillSummary>> {
             id: skill.id.clone(),
             name: skill.name.clone(),
             description: skill.description.clone(),
+            description_zh: zh_map.get(&skill.name).cloned(),
             path: skill.central_path.clone(),
             enabled: skill.enabled,
             tags: tags_map.get(&skill.id).cloned().unwrap_or_default(),
@@ -1637,6 +1643,12 @@ fn list_skills_filtered(
                 skill.name.to_lowercase().contains(needle)
                     || skill
                         .description
+                        .as_deref()
+                        .unwrap_or_default()
+                        .to_lowercase()
+                        .contains(needle)
+                    || skill
+                        .description_zh
                         .as_deref()
                         .unwrap_or_default()
                         .to_lowercase()
@@ -6888,6 +6900,75 @@ mod tests {
             skillssh_report.last_check_error.as_deref(),
             Some("previous network error")
         );
+    }
+
+    /// Fork: `description_zh` comes from `<library>/skill-descriptions.zh.json`
+    /// and `--query` matches the Chinese text too.
+    #[test]
+    fn zh_description_cache_is_listed_and_searchable() {
+        let tmp = tempdir().unwrap();
+        let (store, _) = sync_mode_fixture(tmp.path(), "copy");
+        let central = tmp.path().join("central/zh-cache-demo");
+        fs::create_dir_all(&central).unwrap();
+        fs::write(
+            central.join("SKILL.md"),
+            "---\nname: zh-cache-demo\ndescription: english original\n---\n",
+        )
+        .unwrap();
+        let mut record = store.get_skill_by_id("skill-demo").unwrap().unwrap();
+        record.id = "skill-zh-cache".to_string();
+        record.name = "zh-cache-demo".to_string();
+        record.description = Some("english original".to_string());
+        record.central_path = central.to_string_lossy().to_string();
+        store.insert_skill(&record).unwrap();
+
+        let library = tmp.path().join("library");
+        fs::create_dir_all(&library).unwrap();
+        fs::write(
+            skill_zh::zh_path(&library),
+            r#"{"version":1,"source":"test","descriptions":{"zh-cache-demo":{"zh":"中文缓存描述：测试技能","en_sha1":"x"}}}"#,
+        )
+        .unwrap();
+
+        let _turn = LIBRARY_OVERRIDE.lock().unwrap_or_else(|e| e.into_inner());
+        central_repo::set_runtime_base_dir_override(Some(library.clone()));
+        let listed = list_skills(&store);
+        let hit = list_skills_filtered(&store, Some("中文缓存"), &[], None, None, false, false, None);
+        let by_name = list_skills_filtered(&store, Some("zh-cache"), &[], None, None, false, false, None);
+        let miss = list_skills_filtered(&store, Some("没有这个词"), &[], None, None, false, false, None);
+        central_repo::set_runtime_base_dir_override(None);
+
+        let listed = listed.unwrap();
+        let zh_item = listed
+            .iter()
+            .find(|s| s.name == "zh-cache-demo")
+            .expect("zh-cache-demo listed");
+        assert_eq!(
+            zh_item.description_zh.as_deref(),
+            Some("中文缓存描述：测试技能")
+        );
+        // The original description stays untouched.
+        assert_eq!(zh_item.description.as_deref(), Some("english original"));
+
+        // A skill without a cache entry has no field in the JSON at all.
+        let demo = listed.iter().find(|s| s.name == "demo").expect("demo listed");
+        assert!(demo.description_zh.is_none());
+        let demo_json = serde_json::to_value(demo).unwrap();
+        assert!(demo_json.get("description_zh").is_none(), "{demo_json}");
+        let zh_json = serde_json::to_value(zh_item).unwrap();
+        assert_eq!(zh_json["description_zh"], "中文缓存描述：测试技能");
+
+        let hit = hit.unwrap();
+        assert_eq!(
+            hit.iter().map(|s| s.name.as_str()).collect::<Vec<_>>(),
+            ["zh-cache-demo"]
+        );
+        let by_name = by_name.unwrap();
+        assert_eq!(
+            by_name.iter().map(|s| s.name.as_str()).collect::<Vec<_>>(),
+            ["zh-cache-demo"]
+        );
+        assert!(miss.unwrap().is_empty());
     }
 }
 

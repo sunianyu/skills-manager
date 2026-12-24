@@ -19,6 +19,7 @@ use crate::core::{
     scanner, scenario_service,
     skill_metadata::{self, is_valid_skill_dir},
     skill_store::{SkillRecord, SkillStore, SkillTargetRecord},
+    skill_zh,
     sync_engine, sync_metadata,
     timing::should_log_first_or_slow,
     well_known,
@@ -239,6 +240,9 @@ pub struct ManagedSkillDto {
     pub id: String,
     pub name: String,
     pub description: Option<String>,
+    /// Chinese description from `<library>/skill-descriptions.zh.json`, when the
+    /// library's translation cache has an entry for this skill (fork addition).
+    pub description_zh: Option<String>,
     pub source_type: String,
     pub source_ref: Option<String>,
     pub source_ref_resolved: Option<String>,
@@ -409,10 +413,13 @@ pub async fn get_managed_skills(
         )?;
         let tags_map = store.get_tags_map().map_err(AppError::db)?;
         let notes_map = store.get_notes_map().map_err(AppError::db)?;
+        let zh_map = skill_zh::load_skill_zh(&central_repo::base_dir());
         let count = skills.len();
         let dtos: Vec<ManagedSkillDto> = skills
             .into_iter()
-            .map(|skill| managed_skill_to_dto(&store, skill, &all_targets, &tags_map, &notes_map))
+            .map(|skill| {
+                managed_skill_to_dto(&store, skill, &all_targets, &tags_map, &notes_map, &zh_map)
+            })
             .collect();
         let elapsed_ms = start.elapsed().as_millis();
         if should_log_first_or_slow(&GET_MANAGED_SKILLS_FIRST_CALL, elapsed_ms, 100) {
@@ -439,10 +446,13 @@ pub async fn get_skills_for_preset(
         )?;
         let tags_map = store.get_tags_map().map_err(AppError::db)?;
         let notes_map = store.get_notes_map().map_err(AppError::db)?;
+        let zh_map = skill_zh::load_skill_zh(&central_repo::base_dir());
 
         Ok(skills
             .into_iter()
-            .map(|skill| managed_skill_to_dto(&store, skill, &all_targets, &tags_map, &notes_map))
+            .map(|skill| {
+                managed_skill_to_dto(&store, skill, &all_targets, &tags_map, &notes_map, &zh_map)
+            })
             .collect())
     })
     .await?
@@ -2354,6 +2364,7 @@ fn managed_skill_to_dto(
     all_targets: &[SkillTargetRecord],
     tags_map: &std::collections::HashMap<String, Vec<String>>,
     notes_map: &std::collections::HashMap<String, String>,
+    zh_map: &std::collections::HashMap<String, String>,
 ) -> ManagedSkillDto {
     let targets = all_targets
         .iter()
@@ -2381,11 +2392,13 @@ fn managed_skill_to_dto(
         .description
         .filter(|s| !s.trim().is_empty())
         .or(skill.description);
+    let description_zh = zh_map.get(&skill.name).cloned();
 
     ManagedSkillDto {
         id: skill.id,
         name: skill.name,
         description,
+        description_zh,
         source_type: skill.source_type,
         source_ref: skill.source_ref,
         source_ref_resolved: skill.source_ref_resolved,
@@ -2422,7 +2435,10 @@ pub fn managed_skill_by_id(
     )?;
     let tags_map = store.get_tags_map().map_err(AppError::db)?;
     let notes_map = store.get_notes_map().map_err(AppError::db)?;
-    Ok(managed_skill_to_dto(store, skill, &targets, &tags_map, &notes_map))
+    let zh_map = skill_zh::load_skill_zh(&central_repo::base_dir());
+    Ok(managed_skill_to_dto(
+        store, skill, &targets, &tags_map, &notes_map, &zh_map,
+    ))
 }
 
 /// Update an installed git-sourced skill.
