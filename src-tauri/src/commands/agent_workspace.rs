@@ -37,16 +37,143 @@ fn adapter_for_agent(
         .ok_or_else(|| AppError::not_found(format!("Unknown agent: {}", agent)))
 }
 
+fn same_dir(a: &Path, b: &Path) -> bool {
+    match (std::fs::canonicalize(a), std::fs::canonicalize(b)) {
+        (Ok(a), Ok(b)) => a == b,
+        _ => a == b,
+    }
+}
+
+/// Resolve a `relative_path` reported by [`read_agent_local_skills`] back to
+/// `(root, absolute skill dir)`.
+///
+/// Skills found under an `additional_scan_dirs` root carry that root's
+/// configured relative prefix (e.g. `.agents/skills/<dir>`); everything else
+/// lives directly under `adapter.skills_dir()` (`<dir>`). Returns `None` when
+/// the path names an extra root itself (nothing left after the prefix) or an
+/// extra root that no longer exists on disk — callers turn that into an
+/// "invalid skill directory path" error instead of guessing a root.
+fn resolve_agent_local_skill_dir(
+    adapter: &tool_adapters::ToolAdapter,
+    relative_path: &str,
+) -> Option<(PathBuf, PathBuf)> {
+    let normalized = relative_path.replace('\\', "/");
+    for (prefix, root) in adapter.additional_existing_scan_roots() {
+        if normalized == prefix {
+            return None;
+        }
+        let Some(rest) = normalized.strip_prefix(&prefix) else {
+            continue;
+        };
+        let Some(rest) = rest.strip_prefix('/') else {
+            continue;
+        };
+        if rest.is_empty() {
+            return None;
+        }
+        // The prefix itself may be an absolute path (custom/temp roots); only
+        // the part below it has to be a plain relative skill path.
+        ensure_safe_skill_relative_path(rest).ok()?;
+        return Some((root.clone(), root.join(rest)));
+    }
+    // The prefix of a configured additional root that is missing on disk must
+    // never fall through to the primary root.
+    for rel in &adapter.additional_scan_dirs {
+        let prefix = rel.trim_end_matches(['/', '\\']).replace('\\', "/");
+        let matches_prefix = !prefix.is_empty()
+            && (normalized == prefix
+                || normalized
+                    .strip_prefix(&prefix)
+                    .is_some_and(|rest| rest.starts_with('/')));
+        if matches_prefix {
+            return None;
+        }
+    }
+    ensure_safe_skill_relative_path(relative_path).ok()?;
+    let root = adapter.skills_dir();
+    Some((root.clone(), root.join(relative_path)))
+}
+
+/// Validate that `skill_path` lives inside the root that owns
+/// `skill_relative_path` (the primary skills dir or an additional scan root).
+fn ensure_agent_skill_in_root(
+    adapter: &tool_adapters::ToolAdapter,
+    skill_relative_path: &str,
+    skill_path: &Path,
+) -> Result<(), AppError> {
+    let (root, _) = resolve_agent_local_skill_dir(adapter, skill_relative_path)
+        .ok_or_else(|| AppError::invalid_input("Invalid skill directory path"))?;
+    ensure_agent_skill_path(skill_path, &root)
+}
+
 fn read_agent_local_skills(
     adapter: &tool_adapters::ToolAdapter,
 ) -> Vec<project_scanner::ProjectSkillInfo> {
-    project_scanner::read_linked_workspace_skills(
-        &adapter.skills_dir(),
+    let primary_root = adapter.skills_dir();
+    let mut skills = project_scanner::read_linked_workspace_skills(
+        &primary_root,
         None,
         &adapter.key,
         &adapter.display_name,
         adapter.recursive_scan,
-    )
+    );
+
+    // Anything the primary skills dir already lists wins over an additional
+    // scan root: the shared `~/.agents/skills` root mirrors many of the very
+    // same links (ZCode lists `~/.zcode/skills` first, then `~/.agents/skills`).
+    let mut seen_keys: std::collections::HashSet<String> = std::collections::HashSet::new();
+    for skill in &skills {
+        seen_keys.insert(skill.name.to_lowercase());
+        seen_keys.insert(skill.dir_name.to_lowercase());
+    }
+    let mut seen_real_paths: std::collections::HashSet<PathBuf> = skills
+        .iter()
+        .filter_map(|skill| std::fs::canonicalize(&skill.path).ok())
+        .collect();
+
+    for (prefix, root) in adapter.additional_existing_scan_roots() {
+        if same_dir(&root, &primary_root) {
+            continue;
+        }
+        let extra = project_scanner::read_linked_workspace_skills(
+            &root,
+            None,
+            &adapter.key,
+            &adapter.display_name,
+            adapter.recursive_scan,
+        );
+        for mut skill in extra {
+            let real_path = std::fs::canonicalize(&skill.path).ok();
+            if real_path
+                .as_ref()
+                .is_some_and(|real| seen_real_paths.contains(real))
+            {
+                continue;
+            }
+            let name_key = skill.name.to_lowercase();
+            let dir_key = skill.dir_name.to_lowercase();
+            if seen_keys.contains(&name_key) || seen_keys.contains(&dir_key) {
+                continue;
+            }
+            // Namespace the relative path with the configured root prefix so
+            // `<primary>/x` and `<extra>/x` can never address the same key.
+            skill.relative_path = format!("{}/{}", prefix, skill.relative_path);
+            if let Some(real) = real_path {
+                seen_real_paths.insert(real);
+            }
+            seen_keys.insert(name_key);
+            seen_keys.insert(dir_key);
+            skills.push(skill);
+        }
+    }
+
+    skills.sort_by(|a, b| {
+        a.name
+            .to_lowercase()
+            .cmp(&b.name.to_lowercase())
+            .then_with(|| a.relative_path.cmp(&b.relative_path))
+    });
+    skills
 }
 
 fn enrich_center_status(
@@ -73,7 +200,9 @@ fn find_agent_skill(
     adapter: &tool_adapters::ToolAdapter,
     skill_relative_path: &str,
 ) -> Result<project_scanner::ProjectSkillInfo, AppError> {
-    ensure_safe_skill_relative_path(skill_relative_path)?;
+    if resolve_agent_local_skill_dir(adapter, skill_relative_path).is_none() {
+        return Err(AppError::invalid_input("Invalid skill directory path"));
+    }
     read_agent_local_skills(adapter)
         .into_iter()
         .find(|skill| skill.relative_path == skill_relative_path)
@@ -170,50 +299,55 @@ pub async fn get_global_local_skill_document(
     let store = store.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
         let adapter = adapter_for_agent(&store, &agent)?;
-        ensure_safe_skill_relative_path(&skill_relative_path)?;
-
-        let skills_root = adapter.skills_dir();
-        let skill_dir = skills_root.join(&skill_relative_path);
-        ensure_agent_skill_path(&skill_dir, &skills_root)?;
-
-        let allowed_roots = vec![skills_root];
-        let candidates = ["SKILL.md", "skill.md", "CLAUDE.md", "README.md"];
-        for candidate in &candidates {
-            let file_path = skill_dir.join(candidate);
-            if !file_path.exists() {
-                continue;
-            }
-            if let Ok(meta) = std::fs::symlink_metadata(&file_path) {
-                if meta.file_type().is_symlink() {
-                    let resolved = match std::fs::canonicalize(&file_path) {
-                        Ok(path) => path,
-                        Err(_) => continue,
-                    };
-                    let in_allowed_root = allowed_roots.iter().any(|root| {
-                        std::fs::canonicalize(root)
-                            .map(|canon| resolved.starts_with(&canon))
-                            .unwrap_or(false)
-                    });
-                    if !in_allowed_root {
-                        continue;
-                    }
-                }
-            }
-            if file_path.is_file() {
-                let content = std::fs::read_to_string(&file_path)?;
-                return Ok(ProjectSkillDocumentDto {
-                    skill_name: skill_relative_path,
-                    filename: candidate.to_string(),
-                    content,
-                });
-            }
-        }
-
-        Err(AppError::not_found(
-            "No document file found in skill directory",
-        ))
+        read_agent_local_skill_document(&adapter, &skill_relative_path)
     })
     .await?
+}
+
+fn read_agent_local_skill_document(
+    adapter: &tool_adapters::ToolAdapter,
+    skill_relative_path: &str,
+) -> Result<ProjectSkillDocumentDto, AppError> {
+    let (skills_root, skill_dir) = resolve_agent_local_skill_dir(adapter, skill_relative_path)
+        .ok_or_else(|| AppError::invalid_input("Invalid skill directory path"))?;
+    ensure_agent_skill_path(&skill_dir, &skills_root)?;
+
+    let allowed_roots = vec![skills_root];
+    let candidates = ["SKILL.md", "skill.md", "CLAUDE.md", "README.md"];
+    for candidate in &candidates {
+        let file_path = skill_dir.join(candidate);
+        if !file_path.exists() {
+            continue;
+        }
+        if let Ok(meta) = std::fs::symlink_metadata(&file_path) {
+            if meta.file_type().is_symlink() {
+                let resolved = match std::fs::canonicalize(&file_path) {
+                    Ok(path) => path,
+                    Err(_) => continue,
+                };
+                let in_allowed_root = allowed_roots.iter().any(|root| {
+                    std::fs::canonicalize(root)
+                        .map(|canon| resolved.starts_with(&canon))
+                        .unwrap_or(false)
+                });
+                if !in_allowed_root {
+                    continue;
+                }
+            }
+        }
+        if file_path.is_file() {
+            let content = std::fs::read_to_string(&file_path)?;
+            return Ok(ProjectSkillDocumentDto {
+                skill_name: skill_relative_path.to_string(),
+                filename: candidate.to_string(),
+                content,
+            });
+        }
+    }
+
+    Err(AppError::not_found(
+        "No document file found in skill directory",
+    ))
 }
 
 #[tauri::command]
@@ -238,9 +372,8 @@ fn import_agent_local_skill_to_center(
     let adapter = adapter_for_agent(store, agent)?;
     let skill = find_agent_skill(&adapter, skill_relative_path)?;
 
-    let skills_root = adapter.skills_dir();
     let source_path = PathBuf::from(&skill.path);
-    ensure_agent_skill_path(&source_path, &skills_root)?;
+    ensure_agent_skill_in_root(&adapter, skill_relative_path, &source_path)?;
 
     let all_managed = store.get_all_skills().unwrap_or_default();
     let all_targets = store.get_all_targets().unwrap_or_default();
@@ -616,9 +749,8 @@ fn update_agent_local_skill_from_center(
         ));
     }
 
-    let skills_root = adapter.skills_dir();
     let target_path = PathBuf::from(&skill.path);
-    ensure_agent_skill_path(&target_path, &skills_root)?;
+    ensure_agent_skill_in_root(&adapter, skill_relative_path, &target_path)?;
 
     let source = PathBuf::from(&managed.central_path);
     let configured_mode = store.get_setting("sync_mode").map_err(AppError::db)?;
@@ -674,9 +806,8 @@ fn delete_agent_local_skill(
         }
     }
 
-    let skills_root = adapter.skills_dir();
     let target_path = PathBuf::from(&skill.path);
-    ensure_agent_skill_path(&target_path, &skills_root)?;
+    ensure_agent_skill_in_root(&adapter, skill_relative_path, &target_path)?;
     sync_engine::remove_target(&target_path).map_err(AppError::io)?;
     Ok(())
 }
@@ -684,8 +815,9 @@ fn delete_agent_local_skill(
 #[cfg(test)]
 mod tests {
     use super::{
-        backfill_stranded_agent_targets, enrich_center_status,
-        import_agent_local_skill_to_center, update_agent_local_skill_from_center,
+        backfill_stranded_agent_targets, enrich_center_status, import_agent_local_skill_to_center,
+        read_agent_local_skill_document, read_agent_local_skills, resolve_agent_local_skill_dir,
+        update_agent_local_skill_from_center,
     };
     use crate::core::content_hash;
     use crate::core::project_scanner::ProjectSkillInfo;
@@ -695,6 +827,144 @@ mod tests {
         tool_service,
     };
     use std::collections::HashMap;
+    use std::path::{Path, PathBuf};
+
+    fn write_skill(dir: &Path, name: &str, description: &str) {
+        std::fs::create_dir_all(dir).unwrap();
+        std::fs::write(
+            dir.join("SKILL.md"),
+            format!("---\nname: {name}\ndescription: {description}\n---\n"),
+        )
+        .unwrap();
+    }
+
+    /// ZCode-shaped adapter: primary `~/.zcode/skills` replaced by `primary`,
+    /// extra discovery roots replaced by `shared` (absolute temp paths).
+    fn adapter_with_roots(primary: &Path, shared: &[&Path]) -> tool_adapters::ToolAdapter {
+        let mut adapter = tool_adapters::default_tool_adapters()
+            .into_iter()
+            .find(|adapter| adapter.key == "zcode")
+            .expect("zcode adapter should exist");
+        adapter.override_skills_dir = Some(primary.to_string_lossy().to_string());
+        adapter.additional_scan_dirs = shared
+            .iter()
+            .map(|path| path.to_string_lossy().to_string())
+            .collect();
+        adapter
+    }
+
+    fn forward_slash(path: &Path) -> String {
+        path.to_string_lossy().replace('\\', "/")
+    }
+
+    #[test]
+    fn read_agent_local_skills_lists_additional_roots_with_prefixed_relative_paths() {
+        let temp = tempfile::tempdir().unwrap();
+        let primary = temp.path().join("zcode-skills");
+        let shared = temp.path().join("agents-skills");
+        write_skill(&primary.join("alpha"), "alpha", "primary copy");
+        write_skill(&primary.join("gamma"), "gamma", "primary only");
+        // Same skill name as the primary copy: primary must win, no duplicate.
+        write_skill(&shared.join("alpha"), "alpha", "shared copy");
+        write_skill(&shared.join("beta"), "beta", "from shared root");
+
+        let adapter = adapter_with_roots(&primary, &[shared.as_path()]);
+        let skills = read_agent_local_skills(&adapter);
+        let names: Vec<&str> = skills.iter().map(|skill| skill.name.as_str()).collect();
+        assert_eq!(names, vec!["alpha", "beta", "gamma"]);
+
+        let alpha = skills.iter().find(|s| s.name == "alpha").unwrap();
+        assert_eq!(alpha.relative_path, "alpha");
+        assert_eq!(PathBuf::from(&alpha.path), primary.join("alpha"));
+
+        let beta = skills.iter().find(|s| s.name == "beta").unwrap();
+        assert_eq!(
+            beta.relative_path,
+            format!("{}/beta", forward_slash(&shared))
+        );
+        assert_eq!(PathBuf::from(&beta.path), shared.join("beta"));
+        assert_eq!(beta.agent, "zcode");
+        assert_eq!(beta.agent_display_name, "ZCode");
+
+        let gamma = skills.iter().find(|s| s.name == "gamma").unwrap();
+        assert_eq!(gamma.relative_path, "gamma");
+    }
+
+    #[test]
+    fn read_agent_local_skills_does_not_duplicate_a_root_listed_twice() {
+        let temp = tempfile::tempdir().unwrap();
+        let primary = temp.path().join("zcode-skills");
+        write_skill(&primary.join("alpha"), "alpha", "primary copy");
+
+        // Additional root pointing at the primary dir itself must not re-list.
+        let adapter = adapter_with_roots(&primary, &[primary.as_path()]);
+        let skills = read_agent_local_skills(&adapter);
+        assert_eq!(skills.len(), 1);
+        assert_eq!(skills[0].relative_path, "alpha");
+    }
+
+    #[test]
+    fn resolve_agent_local_skill_dir_picks_the_owning_root() {
+        let temp = tempfile::tempdir().unwrap();
+        let primary = temp.path().join("zcode-skills");
+        let shared = temp.path().join("agents-skills");
+        write_skill(&primary.join("alpha"), "alpha", "primary copy");
+        write_skill(&shared.join("beta"), "beta", "from shared root");
+
+        let adapter = adapter_with_roots(&primary, &[shared.as_path()]);
+
+        // Plain relative path -> primary root.
+        let (root, dir) = resolve_agent_local_skill_dir(&adapter, "alpha").unwrap();
+        assert_eq!(root, primary);
+        assert_eq!(dir, primary.join("alpha"));
+
+        // Prefixed relative path -> the additional root it was listed from.
+        let prefix = forward_slash(&shared);
+        let (root, dir) =
+            resolve_agent_local_skill_dir(&adapter, &format!("{prefix}/beta")).unwrap();
+        assert_eq!(root, shared);
+        assert_eq!(dir, shared.join("beta"));
+
+        // The root itself (or a trailing slash) names no skill.
+        assert!(resolve_agent_local_skill_dir(&adapter, &prefix).is_none());
+        assert!(resolve_agent_local_skill_dir(&adapter, &format!("{prefix}/")).is_none());
+
+        // A prefix-shaped path whose extra root vanished must not fall back to
+        // the primary root.
+        let gone = temp.path().join("gone");
+        let adapter_gone = adapter_with_roots(&primary, &[gone.as_path()]);
+        assert!(resolve_agent_local_skill_dir(
+            &adapter_gone,
+            &format!("{}/beta", forward_slash(&gone))
+        )
+        .is_none());
+    }
+
+    #[test]
+    fn read_agent_local_skill_document_reads_from_additional_root() {
+        let temp = tempfile::tempdir().unwrap();
+        let primary = temp.path().join("zcode-skills");
+        let shared = temp.path().join("agents-skills");
+        write_skill(&primary.join("gamma"), "gamma", "primary only");
+        write_skill(&shared.join("beta"), "beta", "from shared root");
+
+        let adapter = adapter_with_roots(&primary, &[shared.as_path()]);
+        let prefixed = format!("{}/beta", forward_slash(&shared));
+
+        let doc = read_agent_local_skill_document(&adapter, &prefixed).unwrap();
+        assert_eq!(doc.skill_name, prefixed);
+        assert_eq!(doc.filename, "SKILL.md");
+        assert!(doc.content.contains("from shared root"));
+
+        let doc = read_agent_local_skill_document(&adapter, "gamma").unwrap();
+        assert_eq!(doc.skill_name, "gamma");
+        assert!(doc.content.contains("primary only"));
+
+        // Path traversal (through the prefix or the primary root) stays refused.
+        assert!(read_agent_local_skill_document(&adapter, &format!("{prefixed}/../..")).is_err());
+        assert!(read_agent_local_skill_document(&adapter, "../zcode-skills/gamma").is_err());
+        assert!(read_agent_local_skill_document(&adapter, "..").is_err());
+    }
 
     #[test]
     fn importing_nested_hermes_skill_preserves_same_named_category() {

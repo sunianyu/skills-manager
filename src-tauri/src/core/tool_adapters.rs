@@ -122,16 +122,32 @@ impl ToolAdapter {
 
     /// Returns the existing additional discovery roots for this adapter.
     pub fn additional_existing_scan_dirs(&self) -> Vec<PathBuf> {
-        let mut dirs = Vec::new();
+        self.additional_existing_scan_roots()
+            .into_iter()
+            .map(|(_, path)| path)
+            .collect()
+    }
+
+    /// Same as [`Self::additional_existing_scan_dirs`] but keeps the configured
+    /// relative prefix (the `additional_scan_dirs` entry, forward slashes) next
+    /// to each resolved absolute root. Callers that list skills across several
+    /// roots (e.g. ZCode: `~/.zcode/skills` + `~/.agents/skills`) use the prefix
+    /// to namespace the reported `relative_path`s so the same skill directory
+    /// name living in two roots cannot collide.
+    pub fn additional_existing_scan_roots(&self) -> Vec<(String, PathBuf)> {
+        let mut roots: Vec<(String, PathBuf)> = Vec::new();
         for rel in &self.additional_scan_dirs {
-            let candidates = Self::candidate_paths(rel);
-            for c in candidates {
-                if c.exists() && !dirs.contains(&c) {
-                    dirs.push(c);
+            let prefix = rel.trim_end_matches(['/', '\\']).replace('\\', "/");
+            if prefix.is_empty() {
+                continue;
+            }
+            for c in Self::candidate_paths(rel) {
+                if c.exists() && !roots.iter().any(|(_, existing)| existing == &c) {
+                    roots.push((prefix.clone(), c));
                 }
             }
         }
-        dirs
+        roots
     }
 
     pub fn is_installed(&self) -> bool {
@@ -823,17 +839,26 @@ pub fn default_tool_adapters() -> Vec<ToolAdapter> {
             project_relative_skills_dir: None,
         },
         ToolAdapter {
+            // ZCode desktop (D:\AppGallery\ZCode) reads user-level skills from
+            // TWO roots (confirmed in its app.asar):
+            //   - `~/.zcode/skills`   (getUserZcodeSkillRoot)
+            //   - `~/.agents/skills`  (getUserAgentsSkillRoot, shared root)
+            // and workspace skills from `<workspace>/.zcode/skills`
+            // (getWorkspaceZcodeSkillRoot). On this machine the ZCode folder
+            // only holds a single link while the shared root carries the rest,
+            // so without the additional scan dir the UI showed 1 of ~196.
+            // Discovery only: deployments still land in `~/.zcode/skills`.
             key: "zcode".into(),
             display_name: "ZCode".into(),
             relative_skills_dir: ".zcode/skills".into(),
             relative_detect_dir: ".zcode".into(),
             additional_detect_dirs: vec![],
-            additional_scan_dirs: vec![],
+            additional_scan_dirs: vec![".agents/skills".into()],
             override_skills_dir: None,
             category: ToolCategory::Coding,
             is_custom: false,
             recursive_scan: false,
-            project_relative_skills_dir: None,
+            project_relative_skills_dir: Some(".zcode/skills".into()),
         },
         ToolAdapter {
             // 豆包工作 (Doubao Work) desktop app on Windows. The app ships 125
@@ -1515,7 +1540,36 @@ mod tests {
         assert_eq!(adapter.category, ToolCategory::Coding);
         assert!(!adapter.is_custom);
         assert!(!adapter.recursive_scan);
-        assert!(adapter.additional_scan_dirs.is_empty());
+        // ZCode also reads the shared `~/.agents/skills` root.
+        assert_eq!(
+            adapter.additional_scan_dirs,
+            vec![".agents/skills".to_string()]
+        );
+    }
+
+    #[test]
+    fn additional_existing_scan_roots_keep_configured_prefix() {
+        let dir = tempdir().unwrap();
+        let shared = dir.path().join("agents-skills");
+        std::fs::create_dir_all(&shared).unwrap();
+        let missing = dir.path().join("does-not-exist");
+
+        let mut adapter = default_tool_adapters()
+            .into_iter()
+            .find(|adapter| adapter.key == "zcode")
+            .expect("zcode adapter should exist");
+        adapter.additional_scan_dirs = vec![
+            shared.to_string_lossy().to_string(),
+            missing.to_string_lossy().to_string(),
+        ];
+
+        let roots = adapter.additional_existing_scan_roots();
+        assert_eq!(roots.len(), 1);
+        // Prefix is the configured entry, normalized to forward slashes.
+        assert_eq!(roots[0].0, shared.to_string_lossy().replace('\\', "/"));
+        assert_eq!(roots[0].1, shared);
+        // The dir-only accessor stays in sync.
+        assert_eq!(adapter.additional_existing_scan_dirs(), vec![shared]);
     }
 
     #[test]

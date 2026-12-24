@@ -141,3 +141,11 @@ $cli = "D:\AIwork\skills-manager-fork\src-tauri\target\release\skills-manager-cl
 2. CLI：`SkillSummary` 新增 `#[serde(skip_serializing_if = "Option::is_none")] description_zh: Option<String>`（`skills list` / `show` / `status` 都带，无译文时该键不出现，原有 JSON 结构不变）；`skills list --query` 同时匹配中文描述（`--query 错误赏金` 命中 `bug-bounty` 等）。单测 `zh_description_cache_is_listed_and_searchable`（锁 `LIBRARY_OVERRIDE`，临时库）。
 3. 桌面端：`ManagedSkillDto.description_zh`（`get_managed_skills` / `get_skills_for_preset` / `managed_skill_by_id` 三处注入）；前端 `skillDescriptions.ts` 的 `skillDescriptionParts()` 统一给出 `primary`（中文）/`secondary`（英文原文）。库卡片、列表行、详情弹层（`DetailSheet.descriptionSecondary`）、技能选择行、命令面板、安装弹层搜索都用它：**中文在前，英文原文以 dim 小字保留**；搜索同时命中中英文。
 4. 未做（有意）：不监听字典文件变化（桌面端刷新一次即生效）；`ProjectSkill`（工作区/项目详情里的项目级技能）暂时没有 zh 字段；不校验 `en_sha1`（过期检测在生成脚本侧）。
+
+### M8 — ZCode 等多根目录工具：本地技能扫描合并共享根（2026-12-24）
+
+问题：ZCode 设置页显示 196 个技能，本工具只显示 1 个。原因：ZCode 运行时读两个用户级根目录（从其 `app.asar` 的 `getUserZcodeSkillRoot` / `getUserAgentsSkillRoot` / `getWorkspaceZcodeSkillRoot` 确认）：`~/.zcode/skills`（我们部署的 1 个）和共享的 `~/.agents/skills`（184 个）。
+
+1. `core/tool_adapters.rs`：`zcode` 适配器 `additional_scan_dirs: [".agents/skills"]`、`project_relative_skills_dir: Some(".zcode/skills")`（仅用于发现；部署仍落 `~/.zcode/skills`）。新增 `ToolAdapter::additional_existing_scan_roots() -> Vec<(前缀, 绝对根)>`（`additional_existing_scan_dirs()` 改为复用它）。测试 `zcode_uses_expected_default_paths`、`additional_existing_scan_roots_keep_configured_prefix`。
+2. `commands/agent_workspace.rs`：`read_agent_local_skills` 现在扫主目录 + 所有 `additional_scan_dirs` 根；额外根来的技能 `relative_path` 带前缀（`.agents/skills/<dir>`），主目录同名（name / dir_name / canonicalize 真实路径）优先去重，结果仍按 name 排序。所有通过 `relative_path` 找技能的命令（`find_agent_skill`、`get_global_local_skill_document`、导入 / 更新 / 删除 / 回填）改走新的 `resolve_agent_local_skill_dir()`，安全校验（`ensure_safe_skill_relative_path` + `ensure_agent_skill_path`）不放松；额外根消失时不回退主目录。新增 4 个单测（全部 tempdir）。
+3. 效果：ZCode 的「本地技能」= 184（1 个自有 + 共享 184，去重）；codex / opencode / minimax_code / deepseek_harness / gitlab_duo 等同样配了 `.agents/skills` 的适配器在「本地技能」页也会列出共享根技能。ZCode 自带的 bundled / 插件技能（dynamic-workflows、visualize、computer-use、xlsx…，打包在 app 内）不在扫描范围，那部分不纳管。
