@@ -40,7 +40,7 @@ cargo test  --release --lib tool_adapters         # 14 passed
 
 - ✅ M2：MCP 管理子系统（已完成，见下）
 - ✅ M3：套件 `children` 整体显示（已完成，见下）
-- M4：把 `aih` 的中文分类/说明导入 `tags` / `note`；项目级自动发现（扫描未登记项目）。
+- ✅ M4：CodeArts Doer 适配器 + 项目级自动发现 `projects discover` + 中文分类写入 tags（已完成，见下）
 - M5：可选——把 `cline`（共享 `~/.agents/skills`）在显示层改名为"共享 .agents/skills"；插件只读登记页。
 
 ## 原则
@@ -95,3 +95,13 @@ $cli = "D:\AIwork\skills-manager-fork\src-tauri\target\release\skills-manager-cl
 真机 `skills list` 结果（192 个技能里只有 2 个是套件，未拆分）：
 - `ckw-design` → children: design-philosophy, design-spatial, design-system, design-thinking, deterministic-design
 - `patent-disclosure-skill` → children: patent-application, patent-disclosure, patent-docket, patent-exam-policy, patent-oa, patent-reader, patent-search
+
+### M4 — CodeArts Doer 适配器 + 项目自动发现 + 中文标签（2026-12-24）
+
+1. `tool_adapters.rs` 新增适配器 `codeartsdoer`（display_name `CodeArts Doer`）：用户级 `.codeartsdoer/skills`、检测 `.codeartsdoer`、项目级 `.codeartsdoer/skills`（华为 CodeArts Doer 的工作区技能目录；测试 `codeartsdoer_uses_workspace_skills_dir`；适配器测试 15/15 通过）。
+2. CLI 新增 `projects discover [--root PATH]... [--depth 5] [--all]`（只读，不登记）：
+   - 用所有内置适配器的项目级目录（`.claude/skills`、`.codex/skills`、`.agents/skills`、`.zcode/skills`、`.codeartsdoer/skills` …，跳过 `AppData/…` 这类非项目路径）去扫 `--root` 目录树（默认当前目录）；
+   - 输出每个项目的 `registered`（是否已登记）、`agents[].skills[]`（含 frontmatter 描述）、`other_files`；
+   - 实机 `--root D:\AWorkSpace --root D:\MY --root D:\WORK` → 3 个项目：FHGX3\\src（codeartsdoer 21，已登记）、stock-abin（codeartsdoer 1，未登记）、agent-desktop-main（antigravity 2，未登记）；`--all` 还会列出 Ai_PDF、FHGX2 等空目录。
+   - 单测 `project_rel_dirs_cover_builtin_adapters`。
+3. 中文分类写入 tags（数据操作，用 fork CLI `skills tag add`）：192 个技能全部打上 `aih` 的中文分类标签（安全攻防、代码评审/调试、数据分析…），2 个套件额外打 `整体套件`；`skills list --tag 安全攻防` → 81 个。
