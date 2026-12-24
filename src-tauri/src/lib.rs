@@ -1142,6 +1142,12 @@ pub fn run() {
             commands::projects::reorder_projects,
             commands::presets::get_preset_skill_order,
             commands::presets::reorder_preset_skills,
+            // MCP (fork addition): catalog + per-agent MCP configs
+            commands::mcp::mcp_list,
+            commands::mcp::mcp_status,
+            commands::mcp::mcp_show,
+            commands::mcp::mcp_apply,
+            commands::mcp::mcp_remove,
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")

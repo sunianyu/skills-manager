@@ -918,3 +918,72 @@ export const updateGlobalLocalSkillFromCenter = (agent: string, skillRelativePat
 
 export const deleteGlobalLocalSkill = (agent: string, skillRelativePath: string) =>
   invoke<void>("delete_global_local_skill", { agent, skillRelativePath });
+
+// ── MCP (fork addition) ──
+
+/** One agent's MCP config as read from disk. */
+export interface McpAgentStatus {
+  agent: string;
+  /** Wire format of the agent's config: claude-json, zcode-json, antigravity-json, codex-toml. */
+  format: string;
+  config_path: string;
+  /** Whether the config file exists on disk. */
+  exists: boolean;
+  /** Every server name present in the config. */
+  servers: string[];
+  /** Present and enabled (codex `enabled = false` entries are excluded). */
+  enabled: string[];
+  /** Present names that are not in the catalog. */
+  unknown: string[];
+}
+
+export interface McpServerSummary {
+  name: string;
+  description: string;
+  transport: string;
+  /** Command line (stdio) or URL (http/sse) as stored in the catalog. */
+  summary: string;
+  tags: string[];
+  /** Agents whose config currently has this server enabled. */
+  enabled_agents: string[];
+}
+
+export interface McpListPayload {
+  count: number;
+  servers: McpServerSummary[];
+  agents: McpAgentStatus[];
+  /** Where the catalog file lives (attached by the `mcp_list` command). */
+  catalog_path?: string;
+  /** False when the catalog file does not exist yet. */
+  catalog_exists?: boolean;
+}
+
+/** What an apply/remove did (or would do with `dry_run`). */
+export interface McpOpReport {
+  agent?: string;
+  config_path: string;
+  changed: boolean;
+  added?: string[];
+  updated?: string[];
+  unchanged?: string[];
+  removed?: string[];
+  disabled?: string[];
+  not_present?: string[];
+  missing_in_catalog?: string[];
+  /** Backup of the previous config, when one was written. */
+  backup?: string;
+}
+
+export const mcpList = () => invoke<McpListPayload>("mcp_list");
+
+export const mcpStatus = (agent?: string) =>
+  invoke<McpAgentStatus[] | McpAgentStatus>("mcp_status", { agent: agent ?? null });
+
+export const mcpShow = (name: string, reveal = false) =>
+  invoke<Record<string, unknown>>("mcp_show", { name, reveal });
+
+export const mcpApply = (agent: string, names: string[], dryRun = false) =>
+  invoke<McpOpReport>("mcp_apply", { agent, names, dryRun });
+
+export const mcpRemove = (agent: string, names: string[], dryRun = false) =>
+  invoke<McpOpReport>("mcp_remove", { agent, names, dryRun });

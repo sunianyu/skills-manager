@@ -6,6 +6,7 @@
     "mySkills": "Library",
     "globalWorkspace": "Global Workspace",
     "installSkills": "Install Skills",
+    "mcp": "MCP",
     "backup": "Backup",
     "presets": "Presets",
     "newPreset": "New Preset",
@@ -1210,5 +1211,43 @@
     "message": "The agent's copy of this skill has changes that are not in the library. Removing the skill deletes the copy and those changes. To keep them, cancel and copy what you need out of the folder below first.",
     "confirm": "Delete anyway",
     "kept": "Kept {{path}}: it has changes that are not in the library. Remove that skill on its own to delete it."
+  },
+  "mcp": {
+    "title": "MCP Servers",
+    "subtitle": "One catalog in the library folder, written into each agent's own MCP config. Every config is backed up before it is rewritten.",
+    "catalogPath": "Catalog",
+    "catalogMissing": "No catalog file yet — create mcp.servers.json in the library folder.",
+    "searchPlaceholder": "Search servers…",
+    "refresh": "Refresh",
+    "agentsSection": "Agent configs",
+    "serversSection": "Servers",
+    "serverCount": "{{n}} servers",
+    "serverCountFiltered": "{{shown}} of {{total}}",
+    "noServers": "No servers in the catalog.",
+    "noMatches": "No servers match \"{{query}}\".",
+    "emptyTitle": "No MCP catalog",
+    "config": {
+      "exists": "Config found",
+      "missing": "No config yet",
+      "servers": "{{enabled}}/{{total}} enabled",
+      "unknown": "Not in catalog: {{names}}"
+    },
+    "transport": {
+      "stdio": "stdio",
+      "http": "HTTP",
+      "sse": "SSE"
+    },
+    "toggle": {
+      "enable": "Enable {{name}} for {{agent}}",
+      "disable": "Disable {{name}} for {{agent}}"
+    },
+    "toast": {
+      "enabled": "{{name}} enabled for {{agent}}",
+      "updated": "{{name}} updated for {{agent}}",
+      "unchanged": "{{name}} is already up to date for {{agent}}",
+      "disabled": "{{name}} disabled for {{agent}}",
+      "notPresent": "{{name}} is not configured for {{agent}}",
+      "missing": "{{name}} is not in the catalog"
+    }
   }
 }

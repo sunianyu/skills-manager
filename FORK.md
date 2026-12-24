@@ -49,6 +49,14 @@ cargo test  --release --lib tool_adapters         # 14 passed
 - 不修改上游的库格式/数据库结构；新增数据只走已有 catalog（JSON）与设置项。
 - 在 fork 稳定前，`D:\AIwork\ai-hub\vendor\skills-manager\skills-manager-cli.exe` 原版保持不动。
 
+### M5 — MCP 管理 GUI 页（Tauri command + React）（2026-12-24）
+
+- Rust：新增 `src-tauri/src/commands/mcp.rs`（`mcp_list` / `mcp_status` / `mcp_show` / `mcp_apply` / `mcp_remove` 5 个 Tauri command，内部调 `core::mcp`，写操作走 `spawn_blocking`，catalog 缺失按空目录处理、损坏则报错；4 个单测）；`commands/mod.rs` 导出、`lib.rs` 的 `generate_handler!` 注册。
+- 前端：新增 `src/views/Mcp.tsx`（MCP 页：catalog 路径 + 搜索、Agent 配置状态卡、「服务 × Agent」开关，开=`mcp_apply` 关=`mcp_remove`，toast 汇报、失败 banner/重试）；`src/lib/tauri.ts` 加 `mcpList/mcpStatus/mcpShow/mcpApply/mcpRemove` 封装与类型；`Sidebar.tsx` 导航项、`App.tsx` 路由 `/mcp`、`CommandPalette.tsx` 命令面板；`src/i18n/en.json`、`zh.json` 各加 39 行文案（`sidebar.mcp` + `mcp.*`）。
+- 验证：`cargo check --lib --bins` ✅；`cargo test --release --lib commands::mcp` 4 passed；`cargo build --release --bin skills-manager-cli` ✅（1m12s）；`npm run build`（tsc + vite）✅ 2148 modules；ESLint（改动 3 个 TS 文件）0 error；`scripts/check-ui-spec.mjs`、`check-i18n.mjs`（zh 0 missing）✅。
+- 注意：用 pnpm 安装时会生成 `pnpm-lock.yaml`/`pnpm-workspace.yaml`（已删，仓库用 `package-lock.json`）；pnpm 无锁解析到 `eslint-plugin-react-hooks@7.1.1` 会把上游既有文件报 `set-state-in-effect`，与本页无关。真实 Tauri 窗口烟测（`pnpm tauri:dev`）尚未跑。
+- 后续可加：`mcp_show` 详情弹层、批量开关、dry-run 预览、catalog 条目编辑。
+
 ### M2 — MCP 管理子系统（2026-12-24）
 
 新增 `src-tauri/src/core/mcp.rs`（并在 `core/mod.rs` 导出、`Cargo.toml` 加 `toml_edit = "0.23"`），CLI 新增 `mcp` 子命令组。

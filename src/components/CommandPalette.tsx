@@ -9,6 +9,7 @@ import {
   FolderOpen,
   Folder,
   ArrowRight,
+  Server,
 } from "lucide-react";
 import { useApp } from "../context/AppContext";
 import { getPresetIconOption } from "../lib/presetIcons";
@@ -155,6 +156,13 @@ export function CommandPalette() {
         label: t("commandPalette.scanImport"),
         icon: <FolderOpen className="h-3.5 w-3.5" />,
         run: () => navigate("/install?tab=local"),
+      },
+      {
+        id: "action:mcp",
+        kind: "action",
+        label: t("sidebar.mcp"),
+        icon: <Server className="h-3.5 w-3.5" />,
+        run: () => navigate("/mcp"),
       },
       {
         id: "action:settings",

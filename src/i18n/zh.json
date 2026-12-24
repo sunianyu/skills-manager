@@ -6,6 +6,7 @@
     "mySkills": "技能库",
     "globalWorkspace": "全局工作区",
     "installSkills": "安装 Skills",
+    "mcp": "MCP",
     "backup": "备份",
     "presets": "Preset",
     "newPreset": "新建 Preset",
@@ -1210,5 +1211,43 @@
     "message": "这个 Agent 里的 Skill 副本有技能库里没有的改动。移除这个 Skill 会把副本连同这些改动一起删掉。想保留，请先取消，把需要的内容从下面这个文件夹里复制出来。",
     "confirm": "仍然删除",
     "kept": "已保留 {{path}}：它有技能库里没有的改动。单独移除这个 Skill 才会删除它。"
+  },
+  "mcp": {
+    "title": "MCP 服务",
+    "subtitle": "技能库里的统一目录，按需写入各个 Agent 自己的 MCP 配置；改写前自动备份原文件。",
+    "catalogPath": "目录文件",
+    "catalogMissing": "还没有目录文件——在技能库文件夹里创建 mcp.servers.json。",
+    "searchPlaceholder": "搜索服务…",
+    "refresh": "刷新",
+    "agentsSection": "Agent 配置",
+    "serversSection": "服务目录",
+    "serverCount": "{{n}} 个服务",
+    "serverCountFiltered": "{{shown}} / {{total}}",
+    "noServers": "目录里还没有服务。",
+    "noMatches": "没有匹配「{{query}}」的服务。",
+    "emptyTitle": "还没有 MCP 目录",
+    "config": {
+      "exists": "已找到配置",
+      "missing": "尚无配置",
+      "servers": "已启用 {{enabled}}/{{total}}",
+      "unknown": "不在目录中：{{names}}"
+    },
+    "transport": {
+      "stdio": "stdio",
+      "http": "HTTP",
+      "sse": "SSE"
+    },
+    "toggle": {
+      "enable": "为 {{agent}} 启用 {{name}}",
+      "disable": "为 {{agent}} 停用 {{name}}"
+    },
+    "toast": {
+      "enabled": "已为 {{agent}} 启用 {{name}}",
+      "updated": "已为 {{agent}} 更新 {{name}}",
+      "unchanged": "{{agent}} 的 {{name}} 已是最新",
+      "disabled": "已为 {{agent}} 停用 {{name}}",
+      "notPresent": "{{agent}} 没有配置 {{name}}",
+      "missing": "目录里没有 {{name}}"
+    }
   }
 }
