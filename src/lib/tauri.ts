@@ -24,6 +24,8 @@ export interface ManagedSkill {
   id: string;
   name: string;
   description: string | null;
+  /** Chinese description from the library's skill-descriptions.zh.json cache (fork). */
+  description_zh?: string | null;
   source_type: string;
   source_ref: string | null;
   source_ref_resolved: string | null;

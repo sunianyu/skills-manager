@@ -174,7 +174,7 @@ function AddSkillsSheetBody({ onClose, target, managedSkills, onInstalled }: Pro
     const hasUntagged = tagFilters.has(UNTAGGED_FILTER);
     const tagSelected = tagFilters.size > 0;
     return managedSkills.filter((skill) => {
-      if (!skillSearchMatches(q, [skill.name, skill.description])) return false;
+      if (!skillSearchMatches(q, [skill.name, skill.description, skill.description_zh])) return false;
       if (channelFilters.size > 0 && !channelFilters.has(skill.source_type)) return false;
       if (tagSelected) {
         const matchUntagged = hasUntagged && skill.tags.length === 0;

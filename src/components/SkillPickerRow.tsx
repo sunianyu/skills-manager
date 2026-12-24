@@ -5,6 +5,7 @@ import { cn } from "../utils";
 import type { ManagedSkill } from "../lib/tauri";
 import type { PickerStatus } from "../lib/skillPickerStatus";
 import { getTagColor } from "../lib/skillTags";
+import { skillDescriptionParts } from "../lib/skillDescriptions";
 
 interface Props {
   skill: ManagedSkill;
@@ -27,6 +28,7 @@ export function SkillPickerRow({
 }: Props) {
   const { t } = useTranslation();
   const selectable = status === "available" && !busy;
+  const { primary: description, secondary: descriptionSecondary } = skillDescriptionParts(skill);
 
   const statusLabel: Record<PickerStatus, string> = {
     available: "",
@@ -79,8 +81,10 @@ export function SkillPickerRow({
             {sourceLabel}
           </span>
         </div>
-        {skill.description && (
-          <div className="mt-0.5 truncate text-[12px] text-muted">{skill.description}</div>
+        {description && (
+          <div className="mt-0.5 truncate text-[12px] text-muted" title={descriptionSecondary ?? undefined}>
+            {description}
+          </div>
         )}
         {skill.tags.length > 0 && (
           <div className="mt-1 flex flex-wrap gap-1">

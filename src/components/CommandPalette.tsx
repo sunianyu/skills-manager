@@ -14,6 +14,7 @@ import {
 import { useApp } from "../context/AppContext";
 import { getPresetIconOption } from "../lib/presetIcons";
 import { normalizeSkillSearch, skillSearchMatches } from "../lib/skillSearch";
+import { skillDescriptionParts } from "../lib/skillDescriptions";
 import { cn } from "../utils";
 
 type ItemKind = "skill" | "preset" | "project" | "action";
@@ -85,13 +86,13 @@ export function CommandPalette() {
     const skillQuery = normalizeSkillSearch(query);
 
     const skillItems: PaletteItem[] = managedSkills
-      .filter((s) => skillSearchMatches(skillQuery, [s.name, s.description]))
+      .filter((s) => skillSearchMatches(skillQuery, [s.name, s.description, s.description_zh]))
       .slice(0, 8)
       .map((s) => ({
         id: `skill:${s.id}`,
         kind: "skill",
         label: s.name,
-        sublabel: s.description || undefined,
+        sublabel: skillDescriptionParts(s).primary || undefined,
         icon: <Layers className="h-3.5 w-3.5" />,
         run: () => {
           navigate("/my-skills");

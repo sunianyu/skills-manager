@@ -54,6 +54,7 @@ import { SkillTagEditor } from "../components/SkillTagEditor";
 import { SkillNoteEditor } from "../components/SkillNoteEditor";
 import * as api from "../lib/tauri";
 import { getTagColor, pruneStaleTagFilters, UNTAGGED_FILTER } from "../lib/skillTags";
+import { skillDescriptionParts } from "../lib/skillDescriptions";
 import type {
   ManagedSkill,
   Preset,
@@ -361,6 +362,7 @@ export function MySkills({ preset: viewedPreset = null }: { preset?: Preset | nu
         displayName,
         centralDirName(skill),
         skill.description,
+        skill.description_zh,
         skill.note,
       ]);
       if (!matchesSearch) return false;
@@ -1607,6 +1609,8 @@ export function MySkills({ preset: viewedPreset = null }: { preset?: Preset | nu
               skill.update_status === "source_missing"
               && (skill.source_type === "local" || skill.source_type === "import");
             const displayName = skillDisplayNames.get(skill.id) || skill.name;
+            const { primary: description, secondary: descriptionSecondary } =
+              skillDescriptionParts(skill);
 
             if (viewMode === "grid") {
               return (
@@ -1704,8 +1708,16 @@ export function MySkills({ preset: viewedPreset = null }: { preset?: Preset | nu
 
                   <div className="px-3.5 pb-3">
                     <p className="text-[13px] leading-[18px] text-muted truncate">
-                      {skill.description || "—"}
+                      {description || "—"}
                     </p>
+                    {descriptionSecondary ? (
+                      <p
+                        className="mt-0.5 truncate text-[11px] leading-4 text-faint"
+                        title={descriptionSecondary}
+                      >
+                        {descriptionSecondary}
+                      </p>
+                    ) : null}
                     <SkillNoteEditor
                       note={skill.note ?? ""}
                       placeholder={t("mySkills.notePlaceholder")}
@@ -1865,9 +1877,9 @@ export function MySkills({ preset: viewedPreset = null }: { preset?: Preset | nu
 
                 <p
                   className="min-w-0 flex-1 truncate text-[13px] text-muted"
-                  title={skill.note ? skill.description ?? undefined : undefined}
+                  title={skill.note ? description ?? undefined : descriptionSecondary ?? undefined}
                 >
-                  {skill.note || skill.description || "—"}
+                  {skill.note || description || "—"}
                 </p>
 
                 <div className="flex shrink-0 items-center gap-1.5">

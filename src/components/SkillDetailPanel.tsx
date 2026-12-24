@@ -23,6 +23,7 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import { writeText as clipboardWriteText } from "@tauri-apps/plugin-clipboard-manager";
 import { cn, compactHomePath } from "../utils";
 import { getErrorMessage } from "../lib/error";
+import { skillDescriptionParts } from "../lib/skillDescriptions";
 import {
   getSkillDocument,
   getSourceSkillDocument,
@@ -516,6 +517,7 @@ function SkillDetailPanelContent({
 
   const sourceType = sourceTypeLabel(skill.source_type);
   const sourceShort = shortSourceRef(skill.source_ref);
+  const { primary: description, secondary: descriptionSecondary } = skillDescriptionParts(skill);
 
   return (
     <DetailSheet
@@ -523,7 +525,8 @@ function SkillDetailPanelContent({
       title={skill.name}
       icon={sourceIcon(skill.source_type, "h-[18px] w-[18px]")}
       subtitle={sourceShort ? `${sourceType} · ${sourceShort}` : sourceType}
-      description={skill.description}
+      description={description}
+      descriptionSecondary={descriptionSecondary}
       meta={meta}
       actions={actions}
       aside={aside}

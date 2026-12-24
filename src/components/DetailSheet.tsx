@@ -11,6 +11,8 @@ interface DetailSheetProps {
   title: ReactNode;
   /** Clamped to two lines, with a toggle when it overflows. */
   description?: string | null;
+  /** Original description shown dimmed under a translated one (fork addition). */
+  descriptionSecondary?: string | null;
   /** One row under the description (tags, status pills). */
   meta?: ReactNode;
   /** Header controls, left of the close button. */
@@ -30,6 +32,7 @@ export function DetailSheet({
   open,
   title,
   description,
+  descriptionSecondary,
   meta,
   actions,
   icon,
@@ -104,6 +107,14 @@ export function DetailSheet({
               title text (36px block + 12px gap), not under the block. */}
           <div className={icon ? "pl-12" : undefined}>
             {description ? <SheetDescription text={description} /> : null}
+            {descriptionSecondary ? (
+              <p
+                className="mt-1 line-clamp-2 text-[12px] leading-4 text-faint"
+                title={descriptionSecondary}
+              >
+                {descriptionSecondary}
+              </p>
+            ) : null}
             {meta ? <div className="mt-2.5">{meta}</div> : null}
           </div>
         </header>

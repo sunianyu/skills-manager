@@ -125,3 +125,19 @@ $cli = "D:\AIwork\skills-manager-fork\src-tauri\target\release\skills-manager-cl
    - 实机 `--root D:\AWorkSpace --root D:\MY --root D:\WORK` → 3 个项目：FHGX3\\src（codeartsdoer 21，已登记）、stock-abin（codeartsdoer 1，未登记）、agent-desktop-main（antigravity 2，未登记）；`--all` 还会列出 Ai_PDF、FHGX2 等空目录。
    - 单测 `project_rel_dirs_cover_builtin_adapters`。
 3. 中文分类写入 tags（数据操作，用 fork CLI `skills tag add`）：192 个技能全部打上 `aih` 的中文分类标签（安全攻防、代码评审/调试、数据分析…），2 个套件额外打 `整体套件`；`skills list --tag 安全攻防` → 81 个。
+
+### M7 — 中文描述（`description_zh`）（2026-12-24）
+
+技能 `SKILL.md` 的 `description` 多为英文。字典由外部脚本生成（`D:\AIwork\ai-hub\tools\translate_skill_desc.py`，Google 翻译接口，增量按英文原文 sha1 比对），本仓库只**读**它：
+
+`<library>/skill-descriptions.zh.json`
+
+```json
+{"version":1,"source":"google-gtx","updated":"2026-12-24 16:40:00",
+ "descriptions":{"docx":{"zh":"中文描述","en_sha1":"<英文原文 sha1>"}}}
+```
+
+1. `core/skill_zh.rs`（新增）：`zh_path(base_dir)`、`parse_skill_zh(text)`、`load_skill_zh_from(path)`、`load_skill_zh(base_dir)`，返回 `HashMap<技能名, 中文描述>`。缺文件 / 坏 JSON / 结构不对 → 空表，不报错；空字符串条目跳过；也接受 `"name": "中文"` 的纯字符串写法。含 4 个单测。
+2. CLI：`SkillSummary` 新增 `#[serde(skip_serializing_if = "Option::is_none")] description_zh: Option<String>`（`skills list` / `show` / `status` 都带，无译文时该键不出现，原有 JSON 结构不变）；`skills list --query` 同时匹配中文描述（`--query 错误赏金` 命中 `bug-bounty` 等）。单测 `zh_description_cache_is_listed_and_searchable`（锁 `LIBRARY_OVERRIDE`，临时库）。
+3. 桌面端：`ManagedSkillDto.description_zh`（`get_managed_skills` / `get_skills_for_preset` / `managed_skill_by_id` 三处注入）；前端 `skillDescriptions.ts` 的 `skillDescriptionParts()` 统一给出 `primary`（中文）/`secondary`（英文原文）。库卡片、列表行、详情弹层（`DetailSheet.descriptionSecondary`）、技能选择行、命令面板、安装弹层搜索都用它：**中文在前，英文原文以 dim 小字保留**；搜索同时命中中英文。
+4. 未做（有意）：不监听字典文件变化（桌面端刷新一次即生效）；`ProjectSkill`（工作区/项目详情里的项目级技能）暂时没有 zh 字段；不校验 `en_sha1`（过期检测在生成脚本侧）。
