@@ -38,7 +38,7 @@ cargo test  --release --lib tool_adapters         # 14 passed
 
 ## 后续路线
 
-- M2：MCP 管理子系统（`core/mcp_catalog.rs` + `core/mcp_apply.rs` + CLI `mcp list/show/enable/disable/apply`），覆盖 Claude/ZCode/Antigravity JSON 与 Codex TOML 的 `enabled` 开关 + aih 托管块；catalog 初始数据来自 `D:\AIwork\ai-hub\catalog\mcp.servers.json`。
+- ✅ M2：MCP 管理子系统（已完成，见下）
 - M3：套件 `children` 整体显示（库内 `ckw-design`、`patent-disclosure-skill` 已由库层面算 1 个技能，再在 UI/CLI 里列子技能）。
 - M4：把 `aih` 的中文分类/说明导入 `tags` / `note`；项目级自动发现（扫描未登记项目）。
 - M5：可选——把 `cline`（共享 `~/.agents/skills`）在显示层改名为"共享 .agents/skills"；插件只读登记页。
@@ -48,3 +48,37 @@ cargo test  --release --lib tool_adapters         # 14 passed
 - 每次改动小而可回上游：`tool_adapters` 检测修正、豆包适配器是通用能力，可拆成两个 upstream PR。
 - 不修改上游的库格式/数据库结构；新增数据只走已有 catalog（JSON）与设置项。
 - 在 fork 稳定前，`D:\AIwork\ai-hub\vendor\skills-manager\skills-manager-cli.exe` 原版保持不动。
+
+### M2 — MCP 管理子系统（2026-12-24）
+
+新增 `src-tauri/src/core/mcp.rs`（并在 `core/mod.rs` 导出、`Cargo.toml` 加 `toml_edit = "0.23"`），CLI 新增 `mcp` 子命令组。
+
+数据：
+- catalog：`<library>/mcp.servers.json`（即 `D:\AIwork\ai-hub\library\mcp.servers.json`，从 `ai-hub\catalog\mcp.servers.json` 复制而来，12 个服务，含中文说明；`--mcp-catalog <path>` 可覆盖）
+- 状态：`<library>/mcp.state.json`（记录哪些 Codex 表是我们创建的 `codex_managed`）
+- 备份：改写任何 agent 配置前复制到 `<library>/mcp-backups/<时间戳>-<文件名>`
+
+支持的 agent 与格式（`mcp status` 可查）：
+
+| agent key | 配置文件 | 写入形态 |
+|---|---|---|
+| `claude_code` | `~/.claude.json` → `mcpServers` | stdio `{type,command,args,env}`；http/sse `{type,url}` |
+| `zcode` | `~/.zcode/cli/config.json` → `mcp.servers` | 同上 |
+| `antigravity` | `~/.gemini/config/mcp_config.json` → `mcpServers` | http/sse `{serverUrl}`；stdio `{command,args,env}` |
+| `codex` | `~/.codex/config.toml` → `[mcp_servers.<name>]` | 原生条目只改 `enabled = true/false`；不存在的条目新建表（支持 `type="sse"`、`env` 子表、`extra` 里的 `enabled/env_vars/startup_timeout_sec`） |
+
+CLI 命令：
+```powershell
+$cli = "D:\AIwork\skills-manager-fork\src-tauri\target\release\skills-manager-cli.exe"
+& $cli mcp list                        # 12 个服务的说明/传输/命令摘要/已启用 agent
+& $cli mcp show figma                  # 单个定义；env 值与 url 里的 key/token 默认打码，--reveal 显示
+& $cli mcp status [--agent codex]      # 各 agent 配置文件路径、已有服务器、enabled 列表、catalog 外条目
+& $cli mcp apply  --agent claude_code codex --dry-run figma playwright   # 幂等写入（--agent 可多个）
+& $cli mcp remove --agent codex figma  # Codex 原生条目只置 enabled=false，我们建的表直接删除
+```
+
+验证：
+- 单测 `cargo test --release --lib mcp::` → 6 passed（各格式序列化、JSON 幂等 apply/remove、Codex 托管表/native 开关、URL/env 打码、show 错误）
+- 真机实测：`claude_code` apply/remove `playwright` 后 `.claude.json` 与备份语义完全一致；`codex` apply/remove `sequential-thinking`（新建表）与开关原生 `cua_repl` 后 `config.toml` 与备份语义完全一致，重复 apply 报 `unchanged` 不再写文件。
+
+未做：GUI 页面（后续可把 `mcp status/apply` 的 payload 直接喂给 Tauri command + React 页签）；Claude 项目级 `.mcp.json`（`mcp apply --project` 未做）。
