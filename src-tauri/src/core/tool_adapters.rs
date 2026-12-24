@@ -140,10 +140,56 @@ impl ToolAdapter {
         if self.is_custom || self.override_skills_dir.is_some() {
             return true;
         }
-        std::iter::once(&self.relative_detect_dir)
+        let probes: Vec<PathBuf> = std::iter::once(&self.relative_detect_dir)
             .chain(&self.additional_detect_dirs)
             .flat_map(|rel| Self::candidate_paths(rel))
-            .any(|path| path.exists())
+            .collect();
+        if probes.is_empty() {
+            return false;
+        }
+        // Gemini CLI stores everything under `~/.gemini`, which Antigravity also
+        // creates. Require a Gemini-specific marker instead of the bare folder.
+        if self.key == "gemini_cli" {
+            const GEMINI_MARKERS: &[&str] = &[
+                "skills",
+                "settings.json",
+                "oauth_creds.json",
+                "google_accounts.json",
+                "commands",
+                "extensions",
+            ];
+            return probes
+                .iter()
+                .any(|p| p.is_dir() && GEMINI_MARKERS.iter().any(|m| p.join(m).exists()));
+        }
+        probes.iter().any(|path| {
+            if !path.exists() {
+                return false;
+            }
+            !Self::is_skills_only_shell(path)
+        })
+    }
+
+    /// A folder whose only child is `skills/` is not evidence that the app is
+    /// installed. Bulk installers (e.g. `skills add` targets, or scripts that
+    /// fan a shared skill out to every known agent) create `<home>/.<agent>/skills`
+    /// for dozens of tools the user never installed.
+    fn is_skills_only_shell(dir: &std::path::Path) -> bool {
+        let Ok(mut entries) = std::fs::read_dir(dir) else {
+            return false;
+        };
+        let mut only_skills = false;
+        for entry in entries.by_ref() {
+            let Ok(entry) = entry else {
+                return false;
+            };
+            if entry.file_name().to_string_lossy() == "skills" {
+                only_skills = true;
+                continue;
+            }
+            return false;
+        }
+        only_skills
     }
 
     /// Whether this adapter's skills_dir has been overridden from the default.
@@ -782,6 +828,26 @@ pub fn default_tool_adapters() -> Vec<ToolAdapter> {
             relative_skills_dir: ".zcode/skills".into(),
             relative_detect_dir: ".zcode".into(),
             additional_detect_dirs: vec![],
+            additional_scan_dirs: vec![],
+            override_skills_dir: None,
+            category: ToolCategory::Coding,
+            is_custom: false,
+            recursive_scan: false,
+            project_relative_skills_dir: None,
+        },
+        ToolAdapter {
+            // 豆包工作 (Doubao Work) desktop app on Windows. The app ships 125
+            // built-in skills under `.../agent_mode/workspace/.skills` (managed
+            // by the app, never touch) and keeps user-installed skills in the
+            // sibling `.user_skills` folder. No MCP config or project-level
+            // skills directory is known on disk.
+            key: "doubao_work".into(),
+            display_name: "Doubao Work".into(),
+            relative_skills_dir:
+                "AppData/Local/DoubaoWork/User Data/Default/.doubaowork/agent_mode/workspace/.user_skills"
+                    .into(),
+            relative_detect_dir: "AppData/Local/DoubaoWork".into(),
+            additional_detect_dirs: vec!["AppData/Roaming/DoubaoWork".into()],
             additional_scan_dirs: vec![],
             override_skills_dir: None,
             category: ToolCategory::Coding,
@@ -1433,5 +1499,43 @@ mod tests {
         assert!(!adapter.is_custom);
         assert!(!adapter.recursive_scan);
         assert!(adapter.additional_scan_dirs.is_empty());
+    }
+
+    #[test]
+    fn doubao_work_uses_user_skills_dir() {
+        let adapter = default_tool_adapters()
+            .into_iter()
+            .find(|adapter| adapter.key == "doubao_work")
+            .expect("doubao_work adapter should exist");
+
+        assert_eq!(adapter.display_name, "Doubao Work");
+        assert_eq!(
+            adapter.relative_skills_dir,
+            "AppData/Local/DoubaoWork/User Data/Default/.doubaowork/agent_mode/workspace/.user_skills"
+        );
+        assert_eq!(adapter.relative_detect_dir, "AppData/Local/DoubaoWork");
+        assert!(adapter.additional_scan_dirs.is_empty());
+        assert!(!adapter.recursive_scan);
+        assert!(!adapter.is_custom);
+    }
+
+    #[test]
+    fn skills_only_shell_folder_is_not_an_installed_agent() {
+        let home = tempdir().unwrap();
+        let shell = home.path().join("zencoder");
+        std::fs::create_dir_all(shell.join("skills")).unwrap();
+
+        let mut adapter = default_tool_adapters()
+            .into_iter()
+            .find(|adapter| adapter.key == "zencoder")
+            .expect("zencoder adapter should exist");
+        adapter.relative_detect_dir = shell.to_string_lossy().into_owned();
+        adapter.additional_detect_dirs = vec![];
+
+        assert!(!adapter.is_installed());
+
+        // Any real app footprint besides `skills/` counts as installed again.
+        std::fs::write(shell.join("config.json"), "{}").unwrap();
+        assert!(adapter.is_installed());
     }
 }
