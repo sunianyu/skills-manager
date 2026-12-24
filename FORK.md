@@ -57,6 +57,18 @@ cargo test  --release --lib tool_adapters         # 14 passed
 - 注意：用 pnpm 安装时会生成 `pnpm-lock.yaml`/`pnpm-workspace.yaml`（已删，仓库用 `package-lock.json`）；pnpm 无锁解析到 `eslint-plugin-react-hooks@7.1.1` 会把上游既有文件报 `set-state-in-effect`，与本页无关。真实 Tauri 窗口烟测（`pnpm tauri:dev`）尚未跑。
 - 后续可加：`mcp_show` 详情弹层、批量开关、dry-run 预览、catalog 条目编辑。
 
+### M6 — 详情弹层与正式打包（2026-12-24）
+
+- MCP 页新增「服务详情」弹层（`src/views/Mcp.tsx` 的 `McpDetailDialog`）：点服务名或详情按钮打开；展示 name/transport/tags/description/Command|URL/enabled_agents；原始配置 JSON 来自 `mcpShow(name, reveal)`，默认打码，可切换「显示敏感值 / Reveal secrets」；Esc / 点遮罩 / 关闭按钮退出；加载、失败重试、竞态保护齐全。`en.json`/`zh.json` 各 +11 个 `mcp.details.*` 键。
+- 前端依赖：必须 `npm ci`（按 `package-lock.json`：@tauri-apps/api 2.10.1、plugin-* 2.3.5/2.6.0、cli 2.13.1）。用 pnpm 无锁安装会拉到新版 npm 包，`tauri build` 会因 Tauri 包版本不匹配直接拒绝。
+- 打包：`tauri build --bundles nsis --config tauri.fork.conf.json`（内容 `{ "bundle": { "createUpdaterArtifacts": false } }`，上游 updater 产物需要签名私钥，本地打包临时关闭）。NSIS 工具首次下载可能超时，重试即可（缓存 `%LOCALAPPDATA%\tauri\NSIS`）。
+- 产物（2026-12-24）：
+  - `src-tauri\target\release\bundle\nsis\skills-manager_1.48.0_x64-setup.exe`（12.1 MiB）
+  - `src-tauri\target\release\skills-manager.exe`（30 MiB 免安装桌面版，内嵌前端）
+  - `src-tauri\target\release\skills-manager-cli.exe`（13.2 MiB）
+  - 交付目录：`D:\AIwork\release\skills-manager-aih-1.48.0\` 与 `skills-manager-aih-1.48.0.zip`（含 README.txt）
+- 验证：`npm run build` ✅、`npx eslint src/views/Mcp.tsx src/lib/tauri.ts` ✅ 0 error、`check-ui-spec` ✅、`check-i18n` ✅（zh 0 missing）；`cargo build --release` 两个 bin ✅；`skills-manager-cli.exe mcp list` 12 个、`agents list` 58/15；桌面版 GUI 启动烟测被官方版单实例锁挡住（`D:\AppGallery\skills-manager\skills-manager.exe` 正在运行，同 app 标识），未做实机点击验证。
+
 ### M2 — MCP 管理子系统（2026-12-24）
 
 新增 `src-tauri/src/core/mcp.rs`（并在 `core/mod.rs` 导出、`Cargo.toml` 加 `toml_edit = "0.23"`），CLI 新增 `mcp` 子命令组。
