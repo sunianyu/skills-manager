@@ -29,6 +29,7 @@ import * as api from "../lib/tauri";
 import type { SyncHealth } from "../lib/tauri";
 import { getPresetIconOption } from "../lib/presetIcons";
 import { IS_MACOS } from "../lib/platform";
+import { useAgentSkillCounts } from "../lib/agentSkillCounts";
 
 function getSyncHealthIndicator(health: SyncHealth, skillCount: number): { color: string; title: string } | null {
   if (skillCount === 0) return null;
@@ -64,15 +65,22 @@ export function Sidebar() {
   const [projectsOpen, setProjectsOpen] = useState(true);
   const [globalWorkspaceOpen, setGlobalWorkspaceOpen] = useState(true);
 
+  const scannedCountsByAgent = useAgentSkillCounts(tools, managedSkills);
+
   const globalSkillsByAgent = useMemo(() => {
     const map: Record<string, number> = {};
     for (const tool of installedTools) {
-      map[tool.key] = managedSkills.filter((skill) =>
-        skill.targets.some((target) => target.tool === tool.key)
-      ).length;
+      // Same number as the agent's own page header: the on-disk scan (which
+      // includes shared roots like ~/.agents/skills) when it resolved,
+      // otherwise the managed count (fork addition).
+      map[tool.key] =
+        scannedCountsByAgent[tool.key] ??
+        managedSkills.filter((skill) =>
+          skill.targets.some((target) => target.tool === tool.key)
+        ).length;
     }
     return map;
-  }, [installedTools, managedSkills]);
+  }, [installedTools, managedSkills, scannedCountsByAgent]);
 
   useEffect(() => { setOrderedPresets(presets); }, [presets]);
   useEffect(() => { setOrderedProjects(projects); }, [projects]);

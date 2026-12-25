@@ -1076,7 +1076,14 @@
     "batchTagsUpdated": "已更新 {{count}} 个中心 Skill 的标签",
     "batchTagsFailed": "{{count}} 个中心 Skill 标签更新失败",
     "batchTagScopeNote": "标签保存在中央技能库里，改动会影响所有使用这个 Skill 的项目。只属于本项目的本地 Skill 不会被修改。",
-    "revealInFileManager": "在{{app}}中打开"
+    "revealInFileManager": "在{{app}}中打开",
+    "instructions": {
+      "title": "项目说明文件",
+      "hint": "点击查看内容",
+      "scopeRoot": "项目根目录",
+      "scopeAgent": "Agent 目录",
+      "loadFailed": "无法读取该说明文件"
+    }
   },
   "presetActions": {
     "button": "应用 Preset",

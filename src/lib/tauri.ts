@@ -200,6 +200,27 @@ export interface ProjectSkillDocument {
   content: string;
 }
 
+/** A project-level instruction file (AGENTS.md / CLAUDE.md / GEMINI.md). */
+export interface ProjectInstructionFile {
+  path: string;
+  rel_path: string;
+  name: string;
+  scope: "root" | "agent";
+  /** Agent key when scope is "agent", empty otherwise. */
+  agent: string;
+  agent_display_name: string;
+  size: number;
+  /** Milliseconds since the Unix epoch, 0 when unknown. */
+  modified_at: number;
+}
+
+export interface ProjectInstructionDocument {
+  name: string;
+  rel_path: string;
+  path: string;
+  content: string;
+}
+
 // ── Tools ──
 
 export const getToolStatus = () => invoke<ToolInfo[]>("get_tool_status");
@@ -882,6 +903,12 @@ export const getProjectSkills = (projectId: string) =>
 
 export const getProjectSkillDocument = (projectId: string, skillRelativePath: string, agent: string) =>
   invoke<ProjectSkillDocument>("get_project_skill_document", { projectId, skillRelativePath, agent });
+
+export const getProjectInstructionFiles = (projectId: string) =>
+  invoke<ProjectInstructionFile[]>("get_project_instruction_files", { projectId });
+
+export const getProjectInstructionDocument = (projectId: string, relPath: string) =>
+  invoke<ProjectInstructionDocument>("get_project_instruction_document", { projectId, relPath });
 
 export const importProjectSkillToCenter = (projectId: string, skillRelativePath: string, agent: string) =>
   invoke<void>("import_project_skill_to_center", { projectId, skillRelativePath, agent });

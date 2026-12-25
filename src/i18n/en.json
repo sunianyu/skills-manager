@@ -1076,7 +1076,14 @@
     "batchTagsUpdated": "Tags updated for {{count}} center skills",
     "batchTagsFailed": "{{count}} center skills failed to update tags",
     "batchTagScopeNote": "Tags live in the central library, so edits affect every project using these skills. Project-only local skills are left untouched.",
-    "revealInFileManager": "Open in {{app}}"
+    "revealInFileManager": "Open in {{app}}",
+    "instructions": {
+      "title": "Project instructions",
+      "hint": "Click to view",
+      "scopeRoot": "Project root",
+      "scopeAgent": "Agent directory",
+      "loadFailed": "Could not read the instruction file"
+    }
   },
   "presetActions": {
     "button": "Apply Preset",

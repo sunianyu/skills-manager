@@ -47,7 +47,7 @@ import { getTagActiveColor, getTagColor, pruneStaleTagFilters, UNTAGGED_FILTER }
 import { enabledInstalledAgentKeys, getDefaultExportAgents } from "../lib/exportAgents";
 import { cn, compactHomePath } from "../utils";
 import * as api from "../lib/tauri";
-import type { ProjectSkill, ManagedSkill, ProjectAgentTarget } from "../lib/tauri";
+import type { ProjectSkill, ManagedSkill, ProjectAgentTarget, ProjectInstructionFile } from "../lib/tauri";
 import { getErrorMessage } from "../lib/error";
 import { normalizeSkillSearch, skillSearchMatches } from "../lib/skillSearch";
 import { useRevealProjectFolder } from "../hooks/useRevealProjectFolder";
@@ -105,6 +105,26 @@ function getAssignedAgents(variants: ProjectSkill[]) {
   return Array.from(new Set(variants.map((variant) => variant.agent))).sort();
 }
 
+/** Sizes of the small AGENTS.md / CLAUDE.md files a workspace carries. */
+function formatInstructionSize(bytes: number) {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+/** Local date and time of a file's last write; empty when the backend had none. */
+function formatInstructionTime(ms: number) {
+  if (!ms) return "";
+  const date = new Date(ms);
+  return Number.isNaN(date.getTime()) ? "" : date.toLocaleString();
+}
+
+/** Root and agent-scoped instruction files share one badge; the scope says who reads them. */
+function getInstructionScopeLabel(t: (key: string) => string, file: ProjectInstructionFile) {
+  if (file.scope !== "agent") return t("project.instructions.scopeRoot");
+  return file.agent_display_name || file.agent || t("project.instructions.scopeAgent");
+}
+
 function getGroupStatus(variants: ProjectSkill[]): ProjectSkill["sync_status"] {
   const priority: ProjectSkill["sync_status"][] = [
     "diverged",
@@ -129,6 +149,12 @@ export function ProjectDetail() {
   const { projects, presets, managedSkills, refreshManagedSkills, refreshPresets, refreshProjects } = useApp();
   const [skills, setSkills] = useState<ProjectSkill[]>([]);
   const [projectAgentTargets, setProjectAgentTargets] = useState<ProjectAgentTarget[]>([]);
+  const [instructionFiles, setInstructionFiles] = useState<ProjectInstructionFile[]>([]);
+  const [instructionDoc, setInstructionDoc] = useState<{
+    file: ProjectInstructionFile;
+    content: string;
+  } | null>(null);
+  const [instructionDocLoading, setInstructionDocLoading] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [viewMode, setViewMode] = useSkillViewMode();
   const [filterMode, setFilterMode] = useState<"all" | "enabled" | "disabled">("all");
@@ -200,6 +226,25 @@ export function ProjectDetail() {
     loadSkills();
   }, [loadSkills]);
 
+  // The workspace's AGENTS.md / CLAUDE.md files come from their own command;
+  // same request guard so a slow answer for the previous project cannot land.
+  const instructionsRequestRef = useRef(0);
+  const loadInstructionFiles = useCallback(async () => {
+    if (!id) return;
+    const requestId = ++instructionsRequestRef.current;
+    try {
+      const result = await api.getProjectInstructionFiles(id);
+      if (instructionsRequestRef.current === requestId) setInstructionFiles(result ?? []);
+    } catch (e) {
+      console.error("Failed to load project instruction files:", e);
+      if (instructionsRequestRef.current === requestId) setInstructionFiles([]);
+    }
+  }, [id]);
+
+  useEffect(() => {
+    loadInstructionFiles();
+  }, [loadInstructionFiles]);
+
   useEffect(() => {
     setSearch("");
     setFilterMode("all");
@@ -207,6 +252,9 @@ export function ProjectDetail() {
     setDetailSkill(null);
     setDocContent(null);
     setCenterDocContent(null);
+    setInstructionFiles([]);
+    setInstructionDoc(null);
+    setInstructionDocLoading(null);
   }, [id]);
 
   useEffect(() => {
@@ -536,6 +584,20 @@ export function ProjectDetail() {
       setDocContent(null);
     } finally {
       setDocLoading(false);
+    }
+  };
+
+  // Instruction files are read-only here: open one in the sheet, nothing is written.
+  const handleOpenInstructionFile = async (file: ProjectInstructionFile) => {
+    if (!id) return;
+    setInstructionDocLoading(file.rel_path);
+    try {
+      const doc = await api.getProjectInstructionDocument(id, file.rel_path);
+      setInstructionDoc({ file, content: doc.content });
+    } catch (error: unknown) {
+      toast.error(getErrorMessage(error, t("project.instructions.loadFailed")));
+    } finally {
+      setInstructionDocLoading(null);
     }
   };
 
@@ -1024,7 +1086,10 @@ export function ProjectDetail() {
 
             <div className="app-segmented app-toolbar-segmented shrink-0">
               <button
-                onClick={loadSkills}
+                onClick={() => {
+                  void loadSkills();
+                  void loadInstructionFiles();
+                }}
                 className="rounded-md p-2 text-muted transition-colors outline-none hover:bg-surface-hover hover:text-secondary"
                 title={t("common.refresh")}
               >
@@ -1178,6 +1243,55 @@ export function ProjectDetail() {
           />
         )}
       </div>
+
+      {/* Project-level AGENTS.md / CLAUDE.md / GEMINI.md, listed read-only. */}
+      {instructionFiles.length > 0 && (
+        <section className="app-panel mb-3 overflow-hidden">
+          <div className="flex items-center gap-2 border-b border-border-faint px-3.5 py-2">
+            <FileText className="h-3.5 w-3.5 shrink-0 text-muted" />
+            <h2 className="text-[12px] font-semibold text-secondary">
+              {t("project.instructions.title")}
+            </h2>
+            <span className="app-badge">{instructionFiles.length}</span>
+            <span className="ml-auto truncate text-[11px] text-faint">
+              {t("project.instructions.hint")}
+            </span>
+          </div>
+          <ul className="divide-y divide-border-faint">
+            {instructionFiles.map((file) => {
+              const opening = instructionDocLoading === file.rel_path;
+              const modified = formatInstructionTime(file.modified_at);
+              return (
+                <li key={file.rel_path}>
+                  <button
+                    type="button"
+                    onClick={() => void handleOpenInstructionFile(file)}
+                    disabled={opening}
+                    title={file.path}
+                    className="flex w-full items-center gap-2 px-3.5 py-2 text-left transition-colors outline-none hover:bg-surface-hover disabled:opacity-60"
+                  >
+                    {opening ? (
+                      <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-muted" />
+                    ) : (
+                      <FileText className="h-3.5 w-3.5 shrink-0 text-muted" />
+                    )}
+                    <span className="truncate font-mono text-[13px] font-medium text-secondary">
+                      {file.rel_path}
+                    </span>
+                    <span className="shrink-0 rounded-full bg-surface-hover px-2 py-0.5 text-[11px] font-medium text-secondary">
+                      {getInstructionScopeLabel(t, file)}
+                    </span>
+                    <span className="ml-auto flex shrink-0 items-center gap-2 text-[11px] text-faint">
+                      <span>{formatInstructionSize(file.size)}</span>
+                      {modified && <span>{modified}</span>}
+                    </span>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      )}
 
       {isMultiSelect && (
         <MultiSelectToolbar
@@ -1625,6 +1739,36 @@ export function ProjectDetail() {
           centerDocLoading={centerDocLoading}
           onClose={() => setDetailSkill(null)}
         />
+      )}
+
+      {/* Instruction file reader: markdown, same paper as a skill document. */}
+      {instructionDoc && (
+        <DetailSheet
+          open={true}
+          title={instructionDoc.file.rel_path}
+          icon={<FileText className="h-[18px] w-[18px]" />}
+          subtitle={instructionDoc.file.path}
+          meta={
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="inline-flex items-center rounded-full bg-surface-hover px-2 py-0.5 text-[11px] font-medium text-secondary">
+                {getInstructionScopeLabel(t, instructionDoc.file)}
+              </span>
+              <span className="text-[12px] text-muted">
+                {formatInstructionSize(instructionDoc.file.size)}
+              </span>
+              {formatInstructionTime(instructionDoc.file.modified_at) && (
+                <span className="text-[12px] text-muted">
+                  {formatInstructionTime(instructionDoc.file.modified_at)}
+                </span>
+              )}
+            </div>
+          }
+          onClose={() => setInstructionDoc(null)}
+        >
+          <DetailPaper>
+            <SkillMarkdown content={instructionDoc.content} />
+          </DetailPaper>
+        </DetailSheet>
       )}
 
       {/* Delete Confirm Dialog */}

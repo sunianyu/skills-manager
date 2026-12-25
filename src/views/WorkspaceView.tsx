@@ -38,6 +38,7 @@ import * as api from "../lib/tauri";
 import type { ManagedSkill, Preset, ProjectSkill, ToolCategory } from "../lib/tauri";
 import { getErrorMessage } from "../lib/error";
 import { normalizeSkillSearch, skillSearchMatches } from "../lib/skillSearch";
+import { useAgentSkillCounts } from "../lib/agentSkillCounts";
 import { getTagActiveColor, getTagColor, pruneStaleTagFilters, UNTAGGED_FILTER } from "../lib/skillTags";
 import { AddSkillsSheet } from "../components/AddSkillsSheet";
 import { useMultiSelect } from "../hooks/useMultiSelect";
@@ -296,12 +297,11 @@ export function WorkspaceView() {
   }, [installedTools, managedSkills]);
 
   // Overview cards should reflect each agent's ACTUAL on-disk skill count —
-  // including skills installed outside Skills Manager — to match the per-agent
-  // detail badge. The managed-only count above reads 0 for an agent whose
-  // skills all live on disk but were never imported (#287). We fill this from a
-  // per-agent scan and fall back to the managed count until it resolves.
-  const [localCountByAgent, setLocalCountByAgent] = useState<Record<string, number>>({});
-  const overviewCountsRef = useRef(0);
+  // including skills installed outside Skills Manager and skills the agent
+  // reads from a shared root — to match the per-agent detail badge and the
+  // sidebar badge. The managed-only count above is the fallback until the scan
+  // resolves (#287). The scan itself is shared with the sidebar (fork addition).
+  const localCountByAgent = useAgentSkillCounts(tools, managedSkills);
 
   const currentTool = useMemo(
     () => (agentKey ? installedTools.find((t) => t.key === agentKey) ?? null : null),
@@ -355,46 +355,6 @@ export function WorkspaceView() {
       loadedAgentKeyRef.current = null;
     };
   }, [currentToolKey, loadLocalSkills]);
-
-  // Load real on-disk skill counts for every installed agent while the overview
-  // is shown (#287). Scoped to the overview (currentToolKey === null); the
-  // detail view derives its own count from `localSkills`.
-  useEffect(() => {
-    if (currentToolKey) return;
-    if (installedTools.length === 0) {
-      setLocalCountByAgent({});
-      return;
-    }
-    const requestId = ++overviewCountsRef.current;
-    void (async () => {
-      const entries = await Promise.all(
-        installedTools.map(async (tool) => {
-          try {
-            const skills = await api.getGlobalLocalSkills(tool.key);
-            return [tool.key, skills.length] as const;
-          } catch {
-            // Keep the managed-count fallback for an agent that fails to scan.
-            return [tool.key, null] as const;
-          }
-        })
-      );
-      if (overviewCountsRef.current !== requestId) return;
-      // Rebuild the map from this scan's results (don't merge into the previous
-      // map): agents whose scan failed are omitted so they fall back to the
-      // managed count rather than showing a stale value, and counts for agents
-      // no longer installed are dropped.
-      const next: Record<string, number> = {};
-      for (const [key, count] of entries) {
-        if (count !== null) next[key] = count;
-      }
-      setLocalCountByAgent(next);
-    })();
-    // Depend on the managedSkills array reference (not just its length): a
-    // target-only enable/disable or an externally added unmanaged skill changes
-    // on-disk presence without changing the managed count, but still produces a
-    // fresh array via refreshManagedSkills (the file watcher triggers it), so
-    // the overview counts re-scan and stay accurate (#287).
-  }, [currentToolKey, installedTools, managedSkills]);
 
   useEffect(() => {
     localDetailRequestRef.current += 1;
